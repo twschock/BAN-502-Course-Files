@@ -1,0 +1,416 @@
+//@version=6
+// ═════════════════════════════════════════════════════════════════════════════
+//  OPENING GAP FIB LEVELS  —  ES / NQ / YM
+// ─────────────────────────────────────────────────────────────────────────────
+//  The gap is measured between two anchors:
+//
+//      A · prior session close  @ 16:14 ET  (last minute before CME halts the
+//          equity index futures at 16:15 ET, i.e. the "4:14 pm close")
+//      B · RTH open             @ 09:30 ET
+//
+//  By default 0.0 sits on the 4:14 pm close (= a full gap fill) and 1.0 sits on
+//  the 9:30 open, so every ratio in between is a retracement into the gap and
+//  anything beyond 1.0 is gap expansion.  Flip it with "Anchor 0.0 at the 9:30
+//  open" if you draw your fib the other way round.
+//
+//  Default ratios: 0 · .125 · .25 · .375 · .5 · .6255 · .75 · .875 · 1
+//  Three spare slots are provided for extensions (off by default).
+//
+//  TIMEFRAME: use 15 minutes or lower — 1-minute reproduces the 16:14 close
+//  exactly.  A warning is printed on the chart on any higher timeframe.
+// ═════════════════════════════════════════════════════════════════════════════
+indicator("Opening Gap Fib Levels (ES/NQ/YM)", "Gap Fibs", overlay = true,
+     max_lines_count = 500, max_labels_count = 500, max_boxes_count = 500)
+
+GRP_S = "1 · Gap session"
+GRP_F = "2 · Fib ratios          on  |  ratio  |  colour"
+GRP_D = "3 · Drawing"
+GRP_T = "4 · Dashboard"
+GRP_A = "5 · Alerts"
+
+// ═══ 1 · SESSION ═════════════════════════════════════════════════════════════
+tzIn     = input.string("America/New_York", "Time zone",
+     options = ["America/New_York", "America/Chicago", "Exchange", "UTC"], group = GRP_S,
+     tooltip = "Both times below are read in this zone. ES/NQ/YM gap traders normally work in New York time.")
+openStr  = input.string("0930", "RTH open        (HHMM)", group = GRP_S,
+     tooltip = "Opening print of the regular session. 0930 = the US cash open.")
+closeStr = input.string("1614", "Prior close     (HHMM)", group = GRP_S,
+     tooltip = "The other gap anchor. 1614 ET is the last minute of CME equity index trading before the 16:15 halt.\n\nIf no bar exists at that exact minute the last print at or before it is used, so early-close holidays still resolve correctly.")
+minGapTk = input.float(0.0, "Ignore gaps smaller than (ticks)", minval = 0, step = 1, group = GRP_S,
+     tooltip = "Sessions whose gap is thinner than this are skipped entirely. 0 = draw every gap.")
+invAnch  = input.bool(false, "Anchor 0.0 at the 9:30 open instead of the 4:14 close", group = GRP_S,
+     tooltip = "Off (default): 0.0 = 4:14 close (full fill), 1.0 = 9:30 open.\nOn: 0.0 = 9:30 open, 1.0 = 4:14 close.")
+
+// ═══ 2 · FIB RATIOS ══════════════════════════════════════════════════════════
+f01On = input.bool(true,  "", inline = "F01", group = GRP_F)
+f01V  = input.float(0.0,    "", inline = "F01", step = 0.0001, group = GRP_F)
+f01C  = input.color(#ef5350, "", inline = "F01", group = GRP_F)
+
+f02On = input.bool(true,  "", inline = "F02", group = GRP_F)
+f02V  = input.float(0.125,  "", inline = "F02", step = 0.0001, group = GRP_F)
+f02C  = input.color(#787b86, "", inline = "F02", group = GRP_F)
+
+f03On = input.bool(true,  "", inline = "F03", group = GRP_F)
+f03V  = input.float(0.25,   "", inline = "F03", step = 0.0001, group = GRP_F)
+f03C  = input.color(#26a69a, "", inline = "F03", group = GRP_F)
+
+f04On = input.bool(true,  "", inline = "F04", group = GRP_F)
+f04V  = input.float(0.375,  "", inline = "F04", step = 0.0001, group = GRP_F)
+f04C  = input.color(#787b86, "", inline = "F04", group = GRP_F)
+
+f05On = input.bool(true,  "", inline = "F05", group = GRP_F)
+f05V  = input.float(0.5,    "", inline = "F05", step = 0.0001, group = GRP_F)
+f05C  = input.color(#ffb300, "", inline = "F05", group = GRP_F)
+
+f06On = input.bool(true,  "", inline = "F06", group = GRP_F)
+f06V  = input.float(0.6255, "", inline = "F06", step = 0.0001, group = GRP_F)
+f06C  = input.color(#26a69a, "", inline = "F06", group = GRP_F)
+
+f07On = input.bool(true,  "", inline = "F07", group = GRP_F)
+f07V  = input.float(0.75,   "", inline = "F07", step = 0.0001, group = GRP_F)
+f07C  = input.color(#787b86, "", inline = "F07", group = GRP_F)
+
+f08On = input.bool(true,  "", inline = "F08", group = GRP_F)
+f08V  = input.float(0.875,  "", inline = "F08", step = 0.0001, group = GRP_F)
+f08C  = input.color(#787b86, "", inline = "F08", group = GRP_F)
+
+f09On = input.bool(true,  "", inline = "F09", group = GRP_F)
+f09V  = input.float(1.0,    "", inline = "F09", step = 0.0001, group = GRP_F)
+f09C  = input.color(#2962ff, "", inline = "F09", group = GRP_F)
+
+f10On = input.bool(false, "", inline = "F10", group = GRP_F)
+f10V  = input.float(-0.5,   "", inline = "F10", step = 0.0001, group = GRP_F)
+f10C  = input.color(#ab47bc, "", inline = "F10", group = GRP_F)
+
+f11On = input.bool(false, "", inline = "F11", group = GRP_F)
+f11V  = input.float(1.5,    "", inline = "F11", step = 0.0001, group = GRP_F)
+f11C  = input.color(#66bb6a, "", inline = "F11", group = GRP_F)
+
+f12On = input.bool(false, "", inline = "F12", group = GRP_F)
+f12V  = input.float(2.0,    "", inline = "F12", step = 0.0001, group = GRP_F)
+f12C  = input.color(#43a047, "", inline = "F12", group = GRP_F)
+
+// ═══ 3 · DRAWING ═════════════════════════════════════════════════════════════
+showDays  = input.int(5, "Sessions kept on the chart", minval = 1, maxval = 30, group = GRP_D)
+extMode   = input.string("Regular session", "Levels run until",
+     options = ["Regular session", "Next 9:30 open", "Gap fills"], group = GRP_D,
+     tooltip = "Regular session — levels stop at the 4:14 close of the same day.\nNext 9:30 open — they carry through the overnight.\nGap fills — they stop the moment price trades back to the 4:14 close (or at the next open, whichever comes first).")
+lnStyleIn = input.string("Solid", "Line style", options = ["Solid", "Dashed", "Dotted"], group = GRP_D)
+lnWidth   = input.int(1, "Line width", minval = 1, maxval = 4, group = GRP_D)
+boldKeys  = input.bool(true, "Thicker line on 0.0 / 0.5 / 1.0", group = GRP_D)
+showZone  = input.bool(true, "Shade the gap zone", inline = "ZN", group = GRP_D)
+zoneUpC   = input.color(color.new(#26a69a, 88), "", inline = "ZN", group = GRP_D)
+zoneDnC   = input.color(color.new(#ef5350, 88), "", inline = "ZN", group = GRP_D)
+showLbls  = input.bool(true, "Level labels", inline = "LB", group = GRP_D)
+lblPx     = input.bool(true, "with price", inline = "LB", group = GRP_D)
+lblSizeIn = input.string("Small", "Label size", options = ["Tiny", "Small", "Normal"], group = GRP_D)
+
+// ═══ 4 · DASHBOARD ═══════════════════════════════════════════════════════════
+showTbl   = input.bool(true, "Show dashboard", group = GRP_T)
+tblPosIn  = input.string("Top right", "Position",
+     options = ["Top right", "Top left", "Bottom right", "Bottom left", "Middle right"], group = GRP_T)
+tblSizeIn = input.string("Small", "Text size", options = ["Tiny", "Small", "Normal"], group = GRP_T)
+showStats = input.bool(true, "Include gap-fill statistics", group = GRP_T,
+     tooltip = "Fill rate and average gap size over every session loaded on the chart.")
+
+// ═══ 5 · ALERTS ══════════════════════════════════════════════════════════════
+alertLvls = input.bool(false, "Fire an alert on every level touch", group = GRP_A,
+     tooltip = "Each ratio fires at most once per session. Use the \"Any alert() function call\" alert type.")
+alertFrqIn= input.string("Once per bar close", "Timing", options = ["Once per bar", "Once per bar close"], group = GRP_A)
+
+// ═══ HELPERS ═════════════════════════════════════════════════════════════════
+hhmm(_s, _def) =>
+    float n = str.tonumber(_s)
+    int r = _def
+    if not na(n) and n >= 0 and n <= 2359
+        r := int(n / 100) * 60 + int(n % 100)
+    r
+
+lnStyle = switch lnStyleIn
+    "Dashed" => line.style_dashed
+    "Dotted" => line.style_dotted
+    => line.style_solid
+
+lblSize = switch lblSizeIn
+    "Tiny"   => size.tiny
+    "Normal" => size.normal
+    => size.small
+
+tblSize = switch tblSizeIn
+    "Tiny"   => size.tiny
+    "Normal" => size.normal
+    => size.small
+
+tblPos = switch tblPosIn
+    "Top left"      => position.top_left
+    "Bottom right"  => position.bottom_right
+    "Bottom left"   => position.bottom_left
+    "Middle right"  => position.middle_right
+    => position.top_right
+
+alertFrq = alertFrqIn == "Once per bar" ? alert.freq_once_per_bar : alert.freq_once_per_bar_close
+
+// ═══ LEVEL TABLE ═════════════════════════════════════════════════════════════
+var array<float> lvVal = array.new<float>()
+var array<color> lvCol = array.new<color>()
+var array<bool>  lvHit = array.new<bool>()
+
+addLvl(array<float> _va, array<color> _ca, array<bool> _ha, bool _on, float _v, color _c) =>
+    if _on
+        array.push(_va, _v)
+        array.push(_ca, _c)
+        array.push(_ha, false)
+
+if barstate.isfirst
+    addLvl(lvVal, lvCol, lvHit, f01On, f01V, f01C)
+    addLvl(lvVal, lvCol, lvHit, f02On, f02V, f02C)
+    addLvl(lvVal, lvCol, lvHit, f03On, f03V, f03C)
+    addLvl(lvVal, lvCol, lvHit, f04On, f04V, f04C)
+    addLvl(lvVal, lvCol, lvHit, f05On, f05V, f05C)
+    addLvl(lvVal, lvCol, lvHit, f06On, f06V, f06C)
+    addLvl(lvVal, lvCol, lvHit, f07On, f07V, f07C)
+    addLvl(lvVal, lvCol, lvHit, f08On, f08V, f08C)
+    addLvl(lvVal, lvCol, lvHit, f09On, f09V, f09C)
+    addLvl(lvVal, lvCol, lvHit, f10On, f10V, f10C)
+    addLvl(lvVal, lvCol, lvHit, f11On, f11V, f11C)
+    addLvl(lvVal, lvCol, lvHit, f12On, f12V, f12C)
+
+// ═══ DRAWING STORES ══════════════════════════════════════════════════════════
+var array<line>  curLn  = array.new<line>()
+var array<label> curLb  = array.new<label>()
+var array<line>  allLn  = array.new<line>()
+var array<label> allLb  = array.new<label>()
+var array<box>   allBx  = array.new<box>()
+var box          curBx  = na
+
+trimLn(array<line> _a, int _max) =>
+    while array.size(_a) > _max
+        line.delete(array.shift(_a))
+
+trimLb(array<label> _a, int _max) =>
+    while array.size(_a) > _max
+        label.delete(array.shift(_a))
+
+trimBx(array<box> _a, int _max) =>
+    while array.size(_a) > _max
+        box.delete(array.shift(_a))
+
+// ═══ SESSION STATE ═══════════════════════════════════════════════════════════
+var float lastPx  = na      // running capture of the 4:14 pm close
+var float prClose = na      // 4:14 pm close of the prior session
+var float sOpen   = na      // 9:30 open of the current session
+var float anch0   = na
+var float anch1   = na
+var float gapSz   = na
+var bool  gapUp   = false
+var bool  gapOk   = false
+var bool  filled  = false
+var bool  halfHit = false
+var bool  active  = false
+
+var int   nSess   = 0
+var int   nFill   = 0
+var float sumGap  = 0.0
+
+useTz  = tzIn == "Exchange" ? syminfo.timezone : tzIn
+oMin   = hhmm(openStr,  570)
+cMin   = hhmm(closeStr, 974)
+tod    = hour(time, useTz) * 60 + minute(time, useTz)
+inWin  = oMin <= cMin ? (tod >= oMin and tod <= cMin) : (tod >= oMin or tod <= cMin)
+
+var bool prevIn = false
+isOpenBar = timeframe.isintraday and inWin and not prevIn
+
+fmtMin(_m) =>
+    str.tostring(math.floor(_m / 60), "00") + ":" + str.tostring(_m % 60, "00")
+
+lvlPrice(_r) => anch0 + _r * (anch1 - anch0)
+
+lvlText(_r, _px) =>
+    string nm = str.tostring(_r, "#.####")
+    if _r == 0.0
+        nm := invAnch ? "0    open" : "0    fill"
+    if _r == 1.0
+        nm := invAnch ? "1    fill" : "1    open"
+    lblPx ? nm + "   " + str.tostring(math.round_to_mintick(_px)) : nm
+
+// ═══ NEW SESSION ═════════════════════════════════════════════════════════════
+evtNew  = false
+evtFill = false
+evtHalf = false
+
+if isOpenBar and not na(lastPx)
+    float pc = lastPx
+    float gs = open - pc
+    bool  ok = math.abs(gs) >= minGapTk * syminfo.mintick and gs != 0
+
+    prClose := pc
+    sOpen   := open
+    gapSz   := gs
+    gapUp   := gs > 0
+    gapOk   := ok
+    filled  := false
+    halfHit := false
+    active  := ok
+    anch0   := invAnch ? open : pc
+    anch1   := invAnch ? pc : open
+
+    if ok
+        evtNew := true
+        nSess  += 1
+        sumGap += math.abs(gs)
+
+        if array.size(lvHit) > 0
+            for i = 0 to array.size(lvHit) - 1
+                array.set(lvHit, i, false)
+
+        array.clear(curLn)
+        array.clear(curLb)
+
+        if showZone
+            curBx := box.new(time, math.max(pc, open), time, math.min(pc, open), xloc = xloc.bar_time,
+                 border_color = color.new(color.gray, 70), border_width = 1,
+                 bgcolor = gapUp ? zoneUpC : zoneDnC)
+            array.push(allBx, curBx)
+
+        if array.size(lvVal) > 0
+            for i = 0 to array.size(lvVal) - 1
+                float r  = array.get(lvVal, i)
+                color c  = array.get(lvCol, i)
+                float px = lvlPrice(r)
+                int   w  = lnWidth + (boldKeys and (r == 0.0 or r == 0.5 or r == 1.0) ? 1 : 0)
+                line ln = line.new(time, px, time, px, xloc = xloc.bar_time, color = c, style = lnStyle, width = w)
+                array.push(curLn, ln)
+                array.push(allLn, ln)
+                if showLbls
+                    label lb = label.new(time, px, lvlText(r, px), xloc = xloc.bar_time,
+                         style = label.style_label_left, color = color.new(color.black, 100),
+                         textcolor = c, size = lblSize)
+                    array.push(curLb, lb)
+                    array.push(allLb, lb)
+
+        int keep = showDays * math.max(array.size(lvVal), 1)
+        trimLn(allLn, keep)
+        trimLb(allLb, keep)
+        trimBx(allBx, showDays)
+
+// capture the running close for tomorrow's gap (after the open bar is handled)
+if inWin
+    lastPx := close
+
+// ═══ STOP CONDITION — evaluated before extending ══════════════════════════════
+if active and not isOpenBar and extMode == "Regular session" and not inWin
+    active := false
+
+// ═══ FILL / TOUCH TRACKING ═══════════════════════════════════════════════════
+if active and not na(prClose)
+    if not filled and (gapUp ? low <= prClose : high >= prClose)
+        filled  := true
+        evtFill := true
+        nFill   += 1
+
+    float half = (prClose + sOpen) / 2.0
+    if not halfHit and low <= half and high >= half
+        halfHit := true
+        evtHalf := true
+
+    if alertLvls and array.size(lvVal) > 0
+        for i = 0 to array.size(lvVal) - 1
+            if not array.get(lvHit, i)
+                float px = lvlPrice(array.get(lvVal, i))
+                if low <= px and high >= px
+                    array.set(lvHit, i, true)
+                    alert(str.format("{0}  ·  gap fib {1} tagged at {2}", syminfo.ticker,
+                         str.tostring(array.get(lvVal, i), "#.####"), str.tostring(math.round_to_mintick(px))), alertFrq)
+
+// ═══ EXTEND THE CURRENT SESSION'S DRAWINGS ═══════════════════════════════════
+if active
+    int x2 = time
+    if array.size(curLn) > 0
+        for i = 0 to array.size(curLn) - 1
+            line.set_x2(array.get(curLn, i), x2)
+    if array.size(curLb) > 0
+        for i = 0 to array.size(curLb) - 1
+            label.set_x(array.get(curLb, i), x2)
+    if not na(curBx)
+        box.set_right(curBx, x2)
+
+if active and extMode == "Gap fills" and filled
+    active := false
+
+// ═══ TIMEFRAME WARNING ═══════════════════════════════════════════════════════
+var label warnLb = na
+if barstate.islast and (not timeframe.isintraday or timeframe.in_seconds() > 900)
+    if na(warnLb)
+        warnLb := label.new(bar_index, close,
+             "⚠  Opening Gap Fibs needs an intraday chart of 15 minutes or less\n" +
+             "     (1-minute reproduces the 4:14 pm close exactly)",
+             style = label.style_label_left, color = color.new(#ef5350, 15),
+             textcolor = color.white, size = size.normal)
+    label.set_xy(warnLb, bar_index, close)
+
+// ═══ DASHBOARD ═══════════════════════════════════════════════════════════════
+var table dash = na
+if showTbl and barstate.islast
+    if na(dash)
+        dash := table.new(tblPos, 2, 9, bgcolor = color.new(#0c0e15, 12),
+             frame_color = color.new(color.gray, 40), frame_width = 1,
+             border_color = color.new(color.gray, 75), border_width = 1)
+
+    color  dirC = na(gapSz) ? color.gray : gapSz > 0 ? #26a69a : #ef5350
+    string sCls = na(prClose) ? "—" : str.tostring(math.round_to_mintick(prClose))
+    string sOpn = na(sOpen)   ? "—" : str.tostring(math.round_to_mintick(sOpen))
+    string sPts = na(gapSz)   ? "—" : (gapSz > 0 ? "+" : "") + str.tostring(math.round_to_mintick(gapSz)) +
+                 "  (" + str.tostring(gapSz / syminfo.mintick, "#") + " t)"
+    string sPct = na(gapSz) or na(prClose) or prClose == 0 ? "—" : str.tostring(gapSz / prClose * 100.0, "#.###") + " %"
+    string sUsd = na(gapSz) ? "—" : "$" + str.tostring(math.abs(gapSz) * syminfo.pointvalue, "#.##")
+    string sSta = not gapOk ? "no gap" : filled ? "FILLED" : "OPEN"
+    color  staC = not gapOk ? color.gray : filled ? #26a69a : #ffb300
+    string sRat = nSess == 0 ? "—" : str.tostring(nFill * 100.0 / nSess, "#.#") + " %  (" +
+                 str.tostring(nFill) + " / " + str.tostring(nSess) + ")"
+    string sAvg = nSess == 0 ? "—" : str.tostring(sumGap / nSess, "#.##") + " pts"
+
+    table.cell(dash, 0, 0, "OPENING GAP", text_color = color.white, text_size = tblSize,
+         text_halign = text.align_left, bgcolor = color.new(#2962ff, 40))
+    table.cell(dash, 1, 0, syminfo.ticker, text_color = color.white, text_size = tblSize,
+         text_halign = text.align_right, bgcolor = color.new(#2962ff, 40))
+
+    table.cell(dash, 0, 1, fmtMin(cMin) + " close",
+         text_color = color.silver, text_size = tblSize, text_halign = text.align_left)
+    table.cell(dash, 1, 1, sCls, text_color = color.white, text_size = tblSize, text_halign = text.align_right)
+
+    table.cell(dash, 0, 2, fmtMin(oMin) + " open",
+         text_color = color.silver, text_size = tblSize, text_halign = text.align_left)
+    table.cell(dash, 1, 2, sOpn, text_color = color.white, text_size = tblSize, text_halign = text.align_right)
+
+    table.cell(dash, 0, 3, "Gap", text_color = color.silver, text_size = tblSize, text_halign = text.align_left)
+    table.cell(dash, 1, 3, sPts, text_color = dirC, text_size = tblSize, text_halign = text.align_right)
+
+    table.cell(dash, 0, 4, "Gap %", text_color = color.silver, text_size = tblSize, text_halign = text.align_left)
+    table.cell(dash, 1, 4, sPct, text_color = dirC, text_size = tblSize, text_halign = text.align_right)
+
+    table.cell(dash, 0, 5, "Per contract", text_color = color.silver, text_size = tblSize, text_halign = text.align_left)
+    table.cell(dash, 1, 5, sUsd, text_color = color.white, text_size = tblSize, text_halign = text.align_right)
+
+    table.cell(dash, 0, 6, "Status", text_color = color.silver, text_size = tblSize, text_halign = text.align_left)
+    table.cell(dash, 1, 6, sSta, text_color = staC, text_size = tblSize, text_halign = text.align_right)
+
+    table.cell(dash, 0, 7, showStats ? "Fill rate" : "", text_color = color.silver, text_size = tblSize, text_halign = text.align_left)
+    table.cell(dash, 1, 7, showStats ? sRat : "", text_color = color.white, text_size = tblSize, text_halign = text.align_right)
+
+    table.cell(dash, 0, 8, showStats ? "Avg gap" : "", text_color = color.silver, text_size = tblSize, text_halign = text.align_left)
+    table.cell(dash, 1, 8, showStats ? sAvg : "", text_color = color.white, text_size = tblSize, text_halign = text.align_right)
+
+// ═══ ALERTS ══════════════════════════════════════════════════════════════════
+alertcondition(evtNew,  "New opening gap",     "New opening gap on {{ticker}} — see the Gap Fibs dashboard")
+alertcondition(evtFill, "Opening gap filled",  "Opening gap filled on {{ticker}} at {{close}}")
+alertcondition(evtHalf, "50% gap retracement", "Price tagged the 50% gap level on {{ticker}}")
+
+// ═══ MACHINE-READABLE OUTPUTS (hidden — for alerts, screeners, other scripts) ═
+plot(active ? prClose : na, "Gap fill price",  color = #ef5350, display = display.none, editable = false)
+plot(active ? sOpen   : na, "Session open",    color = #2962ff, display = display.none, editable = false)
+plot(active ? gapSz   : na, "Gap size (pts)",  color = color.gray, display = display.none, editable = false)
+plot(active and filled ? 1.0 : 0.0, "Filled flag", color = color.gray, display = display.none, editable = false)
+
+// keep last, so isOpenBar sees the previous bar's state
+prevIn := inWin
