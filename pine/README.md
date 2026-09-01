@@ -1,7 +1,17 @@
+# TradingView indicators
+
+Pine Script v6 indicators.
+
+| File | What it does |
+|---|---|
+| `opening_gap_fibs.pine` | Fib grid across the 4:14 pm → 9:30 am opening gap on ES / NQ / YM |
+| `prior_month_levels.pine` | High, Low and Close of the last two completed months, as labelled grey lines |
+
+---
+
 # Opening Gap Fib Levels — ES / NQ / YM
 
-TradingView **Pine Script v6** indicator (`opening_gap_fibs.pine`) that measures the
-overnight gap on the US index futures and projects a fib grid across it.
+Measures the overnight gap on the US index futures and projects a fib grid across it.
 
 ## What it measures
 
@@ -61,3 +71,50 @@ create an alert using **Any alert() function call**.
 
 Four hidden plots (`Gap fill price`, `Session open`, `Gap size (pts)`, `Filled flag`) are
 exposed for screeners or other scripts.
+
+
+---
+
+# Prior Month Levels — H / L / C
+
+`prior_month_levels.pine` draws the **High, Low and Close of the two completed
+months** behind the current one, each as a labelled grey horizontal line:
+
+```
+August Month High     August Month Low     August Month Close
+July Month High       July Month Low       July Month Close
+```
+
+The month names come from the monthly bars themselves, so they roll forward on
+their own — in October the pair becomes September / August.
+
+## Behaviour
+
+- Values come from **confirmed** monthly bars (`request.security` on the closed
+  bar with `lookahead_on`), so nothing repaints once a month is in the books.
+- Each month is named from the **midpoint** of its monthly bar. A futures month
+  opens the evening before — ES September opens 31 Aug 17:00 CT — so naming from
+  the opening timestamp alone would label it as the wrong month.
+- Works on any timeframe below monthly. The two months simply need to exist in
+  the loaded history; a level with no data is skipped.
+
+## Settings
+
+**1 · Which levels** — previous month and/or two months ago, and which of
+High / Low / Close to draw.
+
+**2 · Style** — a colour per month (both default to grey, the older one a shade
+darker), line width, and separate line styles for High/Low and for Close.
+
+**3 · Line extent** — where each line begins (*start of that month* by default,
+so you can see where the level came from; or the start of the current month, or
+the left edge of the chart) and how far past the last bar it runs.
+
+**4 · Labels** — on/off, whether to append the price, label size, and whether to
+add the year when it differs from the current one (in January that turns
+"December Month High" into "December 2025 Month High").
+
+## Outputs
+
+Six hidden plots — `Previous month High/Low/Close` and `2 months ago
+High/Low/Close` — are exposed for alerts, screeners, or other scripts.
